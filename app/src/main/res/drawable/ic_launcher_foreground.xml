@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A rising chevron (level up) over a flame, inside the 108dp adaptive-icon canvas -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FF7A3D"
+        android:pathData="M54,30c6,9 16,15 16,28a16,16 0,0 1,-32 0c0,-7 4,-11 7,-15c0,5 3,8 6,8c-2,-8 0,-15 3,-21z" />
+    <path android:fillColor="#FFD166"
+        android:pathData="M54,50c3,5 8,8 8,14a8,8 0,0 1,-16 0c0,-5 4,-8 8,-14z" />
+    <path android:fillColor="#7CF2C8"
+        android:pathData="M36,84l18,-12 18,12v-7l-18,-12 -18,12z" />
+</vector>

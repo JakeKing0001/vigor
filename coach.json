@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "kcalPerKg": 7700.0,
+  "maxDeficitFraction": 0.25,
+  "minKcalFemale": 1200.0,
+  "minKcalMale": 1500.0,
+  "gainSurplusPerWeek": { "BEGINNER": 0.005, "INTERMEDIATE": 0.0035, "ADVANCED": 0.0025 },
+  "recompDeficitFraction": 0.08,
+  "proteinPerKg": { "LOSE": 2.2, "RECOMP": 2.2, "MAINTAIN": 1.8, "GAIN": 1.8 },
+  "fatPerKgMin": 0.7,
+  "fatFraction": 0.28,
+  "carbsMinGrams": 100.0,
+  "fiberPer1000": 14.0,
+  "waterMlPerKg": 35.0,
+  "trainingWaterMl": 500,
+  "stepsTarget": 8000,
+  "sleepHoursMin": 7.0,
+  "weeklySetsPerMuscle": { "BEGINNER": 10, "INTERMEDIATE": 14, "ADVANCED": 18 },
+  "deloadEveryWeeks": 6,
+  "adaptiveMinDays": 14,
+  "adaptiveFullDays": 28,
+  "extraTips": [
+    {
+      "id": "tip_sport_carbs",
+      "title": "Carboidrati intorno allo sport",
+      "body": "Nei giorni di sport intenso un pasto con carboidrati 2–3 ore prima e proteine + carboidrati dopo aiutano prestazione e recupero.",
+      "source": "concurrent",
+      "goal": "",
+      "condition": "training_day"
+    }
+  ]
+}
