@@ -58,10 +58,21 @@ data class Profile(
     val gear: List<String> = listOf("backpack", "bar", "dips"),
     /** Free text the AI coach always reads: timetable, preferences, injuries, exercises to avoid. */
     val coachNotes: String = "",
-    val avoidExercises: List<String> = emptyList()
+    val avoidExercises: List<String> = emptyList(),
+    /** Heaviest the backpack can get (0 = not set). Past it the coach moves to a harder variant. */
+    val maxBackpackKg: Double = 0.0,
+    /** Weekly timetable (lectures, work). Switched off as a whole between terms. */
+    val commitments: List<Commitment> = emptyList(),
+    val commitmentsActive: Boolean = true,
+    val exams: List<Exam> = emptyList()
 ) {
     val age: Int get() = (LocalDate.now().year - birthYear).coerceIn(14, 99)
 }
+
+/** A fixed weekly commitment, travel included. Day: Monday = 0. Times are minutes from midnight. */
+data class Commitment(val day: Int = 0, val startMin: Int = 9 * 60, val endMin: Int = 17 * 60, val label: String = "Università")
+
+data class Exam(val date: String = today(), val name: String = "Esame")
 
 data class FoodEntry(
     val id: Long = System.nanoTime(),
@@ -95,7 +106,11 @@ data class WorkoutSession(
 )
 
 /** Where an exercise stands in its double progression. */
-data class ExerciseProgress(val weightKg: Double = 0.0, val reps: Int = 0, val misses: Int = 0, val bestReps: Int = 0)
+data class ExerciseProgress(
+    val weightKg: Double = 0.0, val reps: Int = 0, val misses: Int = 0, val bestReps: Int = 0,
+    /** Sessions in a row at the top of the range with plenty left: two of them earn a harder variant. */
+    val easyTop: Int = 0
+)
 
 data class DayState(
     val waterMl: Int = 0,
@@ -114,7 +129,9 @@ data class DayState(
     val shortSession: Boolean = false,
     val feelTired: Boolean = false,
     val extraSession: Boolean = false,
-    val pain: List<String> = emptyList()
+    val pain: List<String> = emptyList(),
+    /** The planned sport session did not happen (so the coach stops asking about it). */
+    val sportSkipped: Boolean = false
 ) {
     /** Active minutes: manual cardio or watch workouts, whichever is higher (no double counting). */
     val activeMinutes: Int get() = maxOf(cardioMinutes, watchExerciseMin)
@@ -149,7 +166,12 @@ data class Settings(
     val stepBaseline: Long = -1L,
     val stepBaselineDate: String = "",
     val lastStepReading: Long = -1L,
-    val lastHealthSync: Long = 0L
+    val lastHealthSync: Long = 0L,
+    // daily coach: morning message and Sunday report
+    val coachOn: Boolean = true,
+    val coachMinute: Int = 8 * 60, // minutes from midnight
+    val lastMorning: String = "",
+    val lastWeekly: String = ""
 )
 
 data class AppData(
@@ -163,7 +185,11 @@ data class AppData(
     val rpg: RpgState = RpgState(),
     val chat: List<ChatMsg> = emptyList(),
     val settings: Settings = Settings(),
-    val planStartDate: String = today()
+    val planStartDate: String = today(),
+    /** Exercise currently done in place of a program slot, once the coach has moved it up or down. */
+    val variants: Map<String, String> = emptyMap(),
+    /** One-off changes to the week plan: date -> Training.DayType name. */
+    val overrides: Map<String, String> = emptyMap()
 ) {
     fun day(date: String = today()) = days[date] ?: DayState()
     fun foodOn(date: String) = food.filter { it.date == date }
