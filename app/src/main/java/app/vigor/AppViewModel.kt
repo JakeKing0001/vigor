@@ -44,11 +44,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val toast = MutableStateFlow<Toast?>(null)
     val aiBusy = MutableStateFlow(false)
+    val requestedTab = MutableStateFlow<Int?>(null)
     val updateProgress = MutableStateFlow<Float?>(null)
 
     fun targets(d: AppData = data.value): Targets = Coach.targets(d, params.value)
 
     fun refreshOnOpen() {
+        Reminders.seen(getApplication())
         viewModelScope.launch {
             runCatching { Steps.readOnce(getApplication(), store) }
             syncHealthNow(false)
@@ -104,6 +106,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 planStartDate = today()
             )
         }
+        Reminders.seen(getApplication())
         toast.value = Toast("Il tuo viaggio inizia ora", "Rango E · Recluta. Completa le missioni per salire di livello.", big = true)
     }
 
@@ -158,20 +161,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setWeekDay(index: Int, type: app.vigor.science.Training.DayType) = store.update { d ->
         val plan = app.vigor.science.Training.weekPlan(d.profile).map { it.name }.toMutableList()
         plan[index] = type.name
-        d.copy(profile = d.profile.copy(weekPlan = plan))
+        // a new week plan replaces the one-off moves still to come
+        d.copy(profile = d.profile.copy(weekPlan = plan), overrides = d.overrides.filterKeys { it < today() })
     }
 
     /** A sport session (e.g. judo) counts as real training: logged with how hard it was. */
-    fun logSport(minutes: Int, rpe: Int, note: String) {
+    fun logSport(minutes: Int, rpe: Int, note: String, date: java.time.LocalDate = java.time.LocalDate.now()) {
         val name = data.value.profile.sport.ifBlank { "Sport" }
+        val key = date.toString()
+        if (data.value.workouts.any { it.date == key && it.kind == "SPORT" }) return
         store.update { d ->
             d.copy(
-                workouts = d.workouts + WorkoutSession(date = today(), dayName = name, sets = emptyList(), minutes = minutes, xp = 80, kind = "SPORT", rpe = rpe, note = note),
-                days = d.days + (today() to d.day().copy(cardioMinutes = d.day().cardioMinutes + minutes))
+                workouts = (d.workouts + WorkoutSession(date = key, dayName = name, sets = emptyList(), minutes = minutes, xp = 80, kind = "SPORT", rpe = rpe, note = note)).sortedBy { it.date },
+                days = d.days + (key to d.day(key).copy(cardioMinutes = d.day(key).cardioMinutes + minutes))
             )
         }
         reward(80, Stat.ENDURANCE, 2, 30, null)
-        toast.value = Toast("$name registrato! +80 XP", "Domani il piano ne tiene conto.", big = true)
+        toast.value = Toast("$name registrato! +80 XP", if (key == today()) "Domani il piano ne tiene conto." else "Il piano di oggi ne tiene conto.", big = true)
+    }
+
+    fun skipSport(date: java.time.LocalDate) = store.updateDay(date.toString()) { it.copy(sportSkipped = true) }
+
+    fun moveSession(m: app.vigor.science.Planner.Move) {
+        store.update { app.vigor.science.Planner.apply(it, m) }
+        toast.value = Toast("Sessione spostata a ${app.vigor.science.Planner.dayName(m.to)}")
     }
     fun setSteps(n: Int) = store.updateDay { it.copy(steps = n) }
     fun addCardio(min: Int) {
@@ -247,19 +260,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- Training ----------
     fun finishWorkout(day: WorkoutDay, sets: List<SetLog>, minutes: Int, rpe: Int = 0, pain: List<String> = emptyList(), note: String = "") {
         if (sets.isEmpty()) return
-        val notes = mutableListOf<String>()
+        var notes = emptyList<String>()
         store.update { d ->
-            val progress = d.progress.toMutableMap()
-            day.items.forEach { pr ->
-                val done = sets.filter { it.exerciseId == pr.exercise.id && it.reps > 0 }
-                if (done.isNotEmpty() && !day.deload) {
-                    val (next, msg) = Training.progress(pr.exercise, progress[pr.exercise.id] ?: app.vigor.data.ExerciseProgress(), done, if (pain.isEmpty()) rpe else 5)
-                    progress[pr.exercise.id] = next
-                    if (msg.isNotBlank()) notes += msg
-                }
-            }
+            val out = Training.applySession(d, day, sets, rpe, pain)
+            notes = out.messages
             val xp = 60 + sets.size * 6
-            d.copy(progress = progress, workouts = d.workouts + WorkoutSession(date = today(), dayName = day.name, sets = sets, minutes = minutes, xp = xp,
+            d.copy(progress = out.progress, variants = out.variants, workouts = d.workouts + WorkoutSession(date = today(), dayName = day.name, sets = sets, minutes = minutes, xp = xp,
                 kind = day.type.name, rpe = rpe, pain = pain, note = note))
         }
         reward(60 + sets.size * 6, Stat.STRENGTH, 2, 30, null)
@@ -334,6 +340,44 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try { Updater.downloadAndInstall(ctx, u) { updateProgress.value = it } }
             catch (e: Exception) { toast.value = Toast("Download non riuscito", e.message ?: "") }
             finally { updateProgress.value = null }
+        }
+    }
+
+    fun setCoachMessages(on: Boolean, minute: Int) {
+        store.updateSettings { it.copy(coachOn = on, coachMinute = minute) }
+        Reminders.seen(getApplication())
+    }
+
+    // ---------- Backup ----------
+    fun exportBackup(uri: android.net.Uri) = backupJob("Backup non riuscito") {
+        val text = app.vigor.data.Backup.export(store.current)
+        getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
+        toast.value = Toast("Backup salvato", "${store.current.workouts.size} allenamenti e tutti i progressi.")
+    }
+
+    /** Reads and checks the file; nothing changes until the user confirms. */
+    fun readBackup(uri: android.net.Uri, onRead: (AppData) -> Unit) = backupJob("File non leggibile") {
+        val text = getApplication<Application>().contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
+        val read = app.vigor.data.Backup.parse(text)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { onRead(read) }
+    }
+
+    fun restoreBackup(b: AppData) {
+        if (runCatching { store.keepCopy() }.isFailure) { toast.value = Toast("Ripristino annullato", "Non sono riuscito a salvare una copia dei dati di adesso."); return }
+        store.update { app.vigor.data.Backup.merge(b, it) }
+        Reminders.seen(getApplication())
+        toast.value = Toast("Dati ripristinati", "${b.workouts.size} allenamenti.")
+    }
+
+    fun hasPreviousData() = store.hasCopy()
+    fun undoRestore() {
+        toast.value = if (store.restoreCopy()) Toast("Sei tornato ai dati di prima") else Toast("Copia non leggibile")
+        Reminders.seen(getApplication())
+    }
+
+    private fun backupJob(failure: String, job: suspend () -> Unit) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try { job() } catch (e: Exception) { toast.value = Toast(failure, if (e is app.vigor.data.Backup.BadBackup) e.message ?: "" else "Riprova o scegli un'altra cartella.") }
         }
     }
 

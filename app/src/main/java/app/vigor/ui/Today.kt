@@ -85,6 +85,8 @@ fun TodayScreen(vm: AppViewModel, data: AppData, t: Targets, onOpenTrain: () -> 
             val date = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ITALIAN))
             ScreenHeader("Ciao ${data.profile.name.ifBlank { "campione" }}", overline = date)
         }
+        item { MorningCard(vm, data, onOpenTrain) }
+        item { SportYesterdayCard(vm, data) }
         item { Reveal(0) { EnergyHero(data, t, pad, onOpenDiary) } }
         item { Reveal(1) { HunterCard(data, pad) } }
         item {

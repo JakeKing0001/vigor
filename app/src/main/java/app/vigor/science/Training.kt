@@ -320,18 +320,30 @@ object Training {
 
     private class Context(
         val pain: Set<String> = emptySet(), val tired: Boolean = false, val short: Boolean = false, val extra: Boolean = false,
-        val noRun: Boolean = false, val comebackDays: Int = 0, val why: MutableList<String> = mutableListOf()
+        val noRun: Boolean = false, val resumedOn: LocalDate? = null, val why: MutableList<String> = mutableListOf()
     )
 
     private fun parse(d: String): LocalDate? = runCatching { LocalDate.parse(d) }.getOrNull()
 
-    /** Hard sessions logged in the three weeks before a date. */
-    private fun recentHard(data: AppData, date: LocalDate): Int = data.workouts.count { w ->
-        parse(w.date)?.let { it.isBefore(date) && !it.isBefore(date.minusDays(21)) } == true && HARD.any { it.name == w.kind }
+    /** Where the user stands after a stop: hard sessions done since, how long it lasted and when it ended. */
+    private data class Streak(val sessions: Int, val breakDays: Int, val since: LocalDate)
+
+    /** Walks back through the hard sessions before [date] until a gap of two weeks or more. */
+    private fun streak(data: AppData, date: LocalDate): Streak {
+        val days = data.workouts.filter { w -> HARD.any { it.name == w.kind } }.mapNotNull { parse(it.date) }
+            .filter { it.isBefore(date) }.distinct().sortedDescending()
+        var since = date
+        days.forEachIndexed { i, d ->
+            val gap = ChronoUnit.DAYS.between(d, since).toInt()
+            if (gap >= BREAK_DAYS) return Streak(i, gap, since)
+            since = d
+        }
+        return Streak(days.size, 0, since)
     }
 
     /** Starting out, or back after a long stop: the first three hard sessions stay light. */
-    fun comingBack(data: AppData, date: LocalDate = LocalDate.now()): Boolean = recentHard(data, date) < COMEBACK_SESSIONS
+    fun comingBack(data: AppData, date: LocalDate = LocalDate.now()): Boolean = streak(data, date).sessions < COMEBACK_SESSIONS
+    private const val BREAK_DAYS = 14
     private const val COMEBACK_SESSIONS = 3
 
     /** Signs that the week before [date]'s week was too much; two of them make this week lighter. */
@@ -376,24 +388,23 @@ object Training {
         var noRun = false
         val ySport = yWorkouts.lastOrNull { it.kind == "SPORT" }
         if (hardDay && ySport != null) when {
-            ySport.rpe >= 4 -> { tired = true; noRun = true; why += "Ieri $sport frenetico: una serie in meno, 3 ripetizioni di margine e niente corsa." }
+            ySport.rpe >= 4 -> { tired = true; noRun = true; why += "Ieri $sport frenetico: una serie in meno e 3 ripetizioni di margine${if (type == DayType.CALISTHENICS) ", niente corsa" else ""}." }
             ySport.rpe in 1..2 -> why += "Ieri $sport tranquillo: oggi sessione piena."
         }
-        if (hardDay && sportToReport(data, yDate)) why += "Ieri c'era $sport e non so com'è andato: segnalo, così regolo la sessione."
+        if (hardDay && sportToReport(data, yDate)) why += "Ieri c'era $sport e non so com'è andato: segnalalo, così regolo la sessione."
         // a missed session is not made up
         val yPlan = planFor(data, yDate)
         if (yPlan in HARD && yWorkouts.isEmpty() && data.workouts.isNotEmpty())
             why += "Ieri hai saltato ${label(yPlan, p)}: nessun problema, non si recupera accumulando volume oggi."
 
-        var comebackDays = 0
+        var resumedOn: LocalDate? = null
         if (hardDay) {
-            val n = recentHard(data, date)
-            val last = data.workouts.filter { w -> HARD.any { it.name == w.kind } }.mapNotNull { parse(it.date) }.filter { it.isBefore(date) }.maxOrNull()
-            if (n < COMEBACK_SESSIONS) {
+            val s = streak(data, date)
+            if (s.breakDays > 0) resumedOn = s.since
+            if (s.sessions < COMEBACK_SESSIONS) {
                 tired = true
-                comebackDays = last?.let { ChronoUnit.DAYS.between(it, date).toInt() } ?: 0
-                why += "Rientro graduale, sessione ${n + 1} di $COMEBACK_SESSIONS: una serie in meno e 3 ripetizioni di margine, poi si torna a volume pieno." +
-                    if (comebackDays >= 14) " Dopo $comebackDays giorni di pausa riparti dall'80% dei tuoi obiettivi." else ""
+                why += "Rientro graduale, sessione ${s.sessions + 1} di $COMEBACK_SESSIONS: una serie in meno e 3 ripetizioni di margine, poi si torna a volume pieno." +
+                    if (s.breakDays > 0) " Dopo ${s.breakDays} giorni di pausa ogni esercizio riparte dall'80% dell'obiettivo." else ""
             } else {
                 val signs = overloadSigns(data, date)
                 if (signs.size >= 2) { tired = true; why += "Settimana più leggera: la scorsa hai avuto ${signs.joinToString(" e ")}." }
@@ -402,7 +413,7 @@ object Training {
         val autoShort = hardDay && !day.extraSession && load.kind in setOf(Planner.Kind.BUSY, Planner.Kind.EXAM_SOON)
         if (autoShort) why += "${load.why}: versione breve con gli esercizi principali e il core. Se hai tempo, attiva \"Ho tempo\"."
         else if (day.shortSession) why += "Versione breve: tengo gli esercizi principali e il core."
-        return Context(pain, tired, day.shortSession || autoShort, day.extraSession, noRun, comebackDays, why)
+        return Context(pain, tired, day.shortSession || autoShort, day.extraSession, noRun, resumedOn, why)
     }
 
     /** True when sport was planned on a past day and nothing says how it went. */
@@ -433,7 +444,7 @@ object Training {
         val name: String
         when (type) {
             DayType.SPORT -> { name = "${p.sport.ifBlank { "Sport" }} + mobilità"; slots = mobilityShort
-                info += "Oggi l'allenamento è il $sport: segnalo quando torni. La mobilità è facoltativa." }
+                info += "Oggi l'allenamento è il $sport: segnalalo quando torni. La mobilità è facoltativa." }
             DayType.SPORT_PLUS_UPPER -> if (ctx.extra) { name = "Upper light e core"; slots = upperLight; light = true
                 info += "Upper light prima del $sport: ripetizioni pulite, lontano dal cedimento, così arrivi fresco."
             } else { name = "${p.sport.ifBlank { "Sport" }} + mobilità"; slots = mobilityShort
@@ -463,7 +474,7 @@ object Training {
             val core = picks.filter { it.slot.core }.take(1)
             picks = picks.filterNot { it.slot.core || it.exercise.intervals || it.exercise.minutes }.take(3) + core
         }
-        val items = picks.map { prescribe(data, it.exercise, it.slot.sets, it.slot.rest, light || ctx.tired, deload, if (it.own) it.slot.id else "", ctx.comebackDays) }
+        val items = picks.map { prescribe(data, it.exercise, it.slot.sets, it.slot.rest, light || ctx.tired, deload, if (it.own) it.slot.id else "", ctx.resumedOn) }
         return WorkoutDay(name, items, deload, type, info + ctx.why, ctx.why, autoShort(ctx, data, date, load), light || ctx.tired)
     }
 
@@ -486,7 +497,7 @@ object Training {
     /** Kept for callers that ask for "the next workout": it is today's planned session. */
     fun nextWorkout(data: AppData, params: CoachParams = CoachParams()): WorkoutDay = today(data, params)
 
-    private fun prescribe(data: AppData, e: Exercise, baseSets: Int, rest: Int, light: Boolean, deload: Boolean, slot: String = "", comebackDays: Int = 0): Prescription {
+    private fun prescribe(data: AppData, e: Exercise, baseSets: Int, rest: Int, light: Boolean, deload: Boolean, slot: String = "", resumedOn: LocalDate? = null): Prescription {
         val prog = data.progress[e.id] ?: ExerciseProgress()
         if (e.mobility) return Prescription(e, baseSets, e.repLow, 0.0, "—", rest)
         var sets = baseSets
@@ -494,9 +505,11 @@ object Training {
         if (deload) sets = (baseSets / 2.0).roundToInt().coerceAtLeast(1)
         val rir = when { deload -> "3–4"; light -> "3"; data.profile.experience == Experience.BEGINNER -> "2–3"; else -> "1–2" }
         val benchmark = prog.reps == 0 && prog.bestReps == 0 && !e.intervals
+        // the first time each exercise comes back after the stop, whichever session that is
+        val resuming = resumedOn != null && data.workouts.none { w -> w.date >= resumedOn.toString() && w.sets.any { it.exerciseId == e.id } }
         val target = when {
             prog.reps == 0 -> e.repLow
-            comebackDays >= 14 -> (prog.reps * 0.8).roundToInt().coerceAtLeast(e.repLow)
+            resuming -> (prog.reps * 0.8).roundToInt().coerceAtLeast(e.repLow)
             else -> prog.reps
         }
         val weight = if (benchmark && prog.weightKg == 0.0) startWeight(data.profile, e) else prog.weightKg
@@ -557,7 +570,7 @@ object Training {
     /**
      * Double progression: add reps (or seconds) inside the range; at the top, add backpack load.
      * When no more load can be added, two easy sessions in a row at the top (3+ reps left in every
-     * set) — or one with 4+ left — ask for a harder variant. Three misses in a row step the target
+     * set) ask for a harder variant. Three misses in a row step the target
      * back a little; falling short of the range twice asks for an easier variant.
      *
      * [target] is what was prescribed (lower than the stored goal after a long break), [cap] the
@@ -578,12 +591,10 @@ object Training {
         val canLoad = ex.weighted && !(cap > 0 && weight >= cap - 0.01)
         // intervals have no reps in reserve: the session's difficulty tells
         val easy = atTop && !canLoad && rpe != 5 && if (ex.intervals) rpe in 1..3 else minRir >= 3
-        val veryEasy = easy && !ex.intervals && minRir >= 4
         fun climb() = Step(ExerciseProgress(weight, ex.repHigh, 0, best), "${ex.name}: ormai troppo facile, si passa a $harder", +1)
 
         if (old.reps == 0 && old.bestReps == 0) {
             if (minReps < ex.repLow && easier != null) return Step(ExerciseProgress(weight, 0, 0, 0), "${ex.name}: per ora troppo dura, si parte da $easier", -1)
-            if (veryEasy && harder != null) return climb()
             val start = minReps.coerceIn(ex.repLow, ex.repHigh)
             return Step(ExerciseProgress(weight, start, 0, best, if (easy && !light) 1 else 0), "${ex.name}: punto di partenza $start$unit")
         }
@@ -605,7 +616,7 @@ object Training {
             atTop && !canLoad -> {
                 val n = when { !easy -> 0; light -> old.easyTop; else -> old.easyTop + 1 }
                 when {
-                    harder != null && !light && (veryEasy || n >= 2) -> climb()
+                    harder != null && !light && n >= 2 -> climb()
                     harder == null && easy -> Step(ExerciseProgress(weight, ex.repHigh, 0, best, n), "${ex.name}: sei al massimo, scendi in 4 secondi e fermati 1 secondo in basso")
                     n == 1 -> Step(ExerciseProgress(weight, ex.repHigh, 0, best, n), "${ex.name}: facile. Ancora una volta così e si passa a $harder")
                     else -> Step(ExerciseProgress(weight, ex.repHigh, 0, best, n), "${ex.name}: range completato, ora cerca più margine")
@@ -673,7 +684,7 @@ object Training {
                 Experience.INTERMEDIATE -> 3
                 Experience.ADVANCED -> if (ex.compound) 4 else 3
             }
-            prescribe(data, ex, base, if (ex.compound) 120 else 75, ctx.tired, deload, comebackDays = ctx.comebackDays)
+            prescribe(data, ex, base, if (ex.compound) 120 else 75, ctx.tired, deload, resumedOn = ctx.resumedOn)
         }
         return WorkoutDay(name, items, deload, type, ctx.why, ctx.why, ctx.short && load.kind != Planner.Kind.FREE, ctx.tired)
     }

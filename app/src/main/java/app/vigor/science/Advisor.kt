@@ -89,9 +89,12 @@ object Advisor {
             val w = Training.nextWorkout(data, params)
             out += Advice("train", "Oggi: ${w.name}", "${w.items.size} esercizi, ~${w.items.sumOf { it.sets }} serie. Fermati a ${w.items.firstOrNull()?.rir ?: "1–2"} ripetizioni dal cedimento.", "rir", Tone.INFO, 78)
         }
-        val last14 = data.workouts.count { runCatching { LocalDate.parse(it.date).isAfter(LocalDate.now().minusDays(14)) }.getOrDefault(false) }
-        if (data.workouts.isNotEmpty() && last14 < p.daysPerWeek) {
-            out += Advice("consistency", "Torna in palestra", "Negli ultimi 14 giorni hai fatto $last14 allenamenti su ${p.daysPerWeek * 2} previsti. Anche una sessione breve mantiene i progressi.", "frequency", Tone.WARN, 72)
+        // the last 14 finished days, counted from when the plan started
+        val past = (1L..14L).map { LocalDate.now().minusDays(it) }.filter { it.toString() >= data.planStartDate }
+        val planned = past.count { Training.planFor(data, it) in Training.HARD }
+        val doneHard = past.count { d -> data.workouts.any { w -> w.date == d.toString() && Training.HARD.any { it.name == w.kind } } }
+        if (planned >= 2 && doneHard * 2 < planned) {
+            out += Advice("consistency", "Riprendi il ritmo", "Nelle ultime due settimane hai fatto $doneHard sessioni di forza su $planned previste. Non si recuperano: riparti dalla prossima. Anche una sessione breve mantiene i progressi.", "frequency", Tone.WARN, 72)
         }
 
         // 5. Recovery & activity

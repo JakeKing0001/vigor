@@ -31,6 +31,7 @@ import java.util.concurrent.TimeUnit
  */
 object Sync {
     const val CHANNEL = "vigor_updates"
+    const val CHANNEL_COACH = "vigor_coach"
 
     suspend fun refreshKnowledge(store: Store): Boolean = withContext(Dispatchers.IO) {
         if (BuildConfig.UPDATE_REPO.isBlank()) return@withContext false
@@ -51,14 +52,15 @@ object Sync {
 
     fun createChannel(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Aggiornamenti e coach", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Aggiornamenti", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_COACH, "Coach del giorno", NotificationManager.IMPORTANCE_DEFAULT))
     }
 
-    fun notify(context: Context, id: Int, title: String, text: String) {
+    fun notify(context: Context, id: Int, title: String, text: String, channel: String = CHANNEL, tab: Int = -1) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
             android.os.Build.VERSION.SDK_INT >= 33) return
-        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val n = NotificationCompat.Builder(context, CHANNEL)
+        val open = PendingIntent.getActivity(context, id, Intent(context, MainActivity::class.java).putExtra(Reminders.EXTRA_TAB, tab), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(title).setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -70,6 +72,7 @@ object Sync {
 class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val store = Store.get(applicationContext)
+        runCatching { Reminders.tick(applicationContext) } // safety net if the alarm was lost
         if (Sync.refreshKnowledge(store)) {
             Sync.notify(applicationContext, 2, "Il coach ha nuove conoscenze", "Parametri e consigli aggiornati agli studi più recenti.")
         }

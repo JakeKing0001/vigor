@@ -59,6 +59,7 @@ fun CoachScreen(vm: AppViewModel, data: AppData, t: Targets) {
         item { Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { Segmented(listOf("Consigli", "Chiedi", "Le basi"), tab) { tab = it } } }
         when (tab) {
             0 -> {
+                item { WeekReportCard(vm, data) }
                 item { MetabolismCard(data, t, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
                 val advice = Advisor.advise(data, t, vm.params.value)
                 items(advice.size) { i -> AdviceCard(advice[i], Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }

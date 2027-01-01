@@ -29,7 +29,8 @@ object Backup {
     fun parse(text: String): AppData {
         val root = runCatching { JsonParser.parseString(text).asJsonObject }.getOrElse { throw BadBackup("Il file non è un backup di Vigor") }
         if (root.get("app")?.takeIf { it.isJsonPrimitive }?.asString != "vigor" || root.get("data")?.isJsonObject != true) throw BadBackup("Il file non è un backup di Vigor")
-        if ((root.get("format")?.asInt ?: 0) > FORMAT) throw BadBackup("Il backup viene da una versione più nuova: prima aggiorna Vigor")
+        val format = runCatching { root.get("format").asInt }.getOrElse { throw BadBackup("Il file è danneggiato") }
+        if (format > FORMAT) throw BadBackup("Il backup viene da una versione più nuova: prima aggiorna Vigor")
         if (hasNull(root.get("data"))) throw BadBackup("Il file è danneggiato")
         val data = runCatching {
             gson.fromJson(root.get("data"), AppData::class.java).also {

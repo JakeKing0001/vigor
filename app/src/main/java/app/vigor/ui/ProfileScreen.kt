@@ -76,6 +76,12 @@ private fun TrainingSetupCard(vm: AppViewModel, data: AppData) {
                         .clickable { vm.updateProfile(p.copy(gear = if (on) p.gear - id else p.gear + id)) }.padding(horizontal = 10.dp, vertical = 7.dp))
             }
         }
+        if ("backpack" in p.gear) {
+            Spacer(Modifier.height(6.dp))
+            StepRow("Peso massimo dello zaino", if (p.maxBackpackKg > 0) "${p.maxBackpackKg.fmt1()} kg" else "non impostato",
+                { vm.updateProfile(p.copy(maxBackpackKg = (p.maxBackpackKg - 1).coerceAtLeast(0.0))) }, { vm.updateProfile(p.copy(maxBackpackKg = (p.maxBackpackKg + 1).coerceAtMost(60.0))) })
+            Text("Arrivato qui il coach non aggiunge altri kg: quando diventa facile passa a una variante più dura.", color = V.faint, fontSize = 11.sp)
+        }
         Spacer(Modifier.height(10.dp))
         Text("Esercizi esclusi: ${p.avoidExercises.size}" + if (showAvoid) "" else "  > MODIFICA", color = V.mint, fontSize = 12.sp, fontFamily = Px,
             modifier = Modifier.clickable { showAvoid = !showAvoid })
@@ -92,9 +98,9 @@ private fun TrainingSetupCard(vm: AppViewModel, data: AppData) {
         }
         Spacer(Modifier.height(10.dp))
         Text("Note per il coach", color = V.sub, fontSize = 12.sp)
-        Text("Orari, università, corriere, infortuni, preferenze: il coach AI le legge sempre prima di risponderti.", color = V.faint, fontSize = 11.sp)
+        Text("Appunti liberi, letti solo dalla chat AI opzionale. Per orari ed esami usa la scheda qui sotto.", color = V.faint, fontSize = 11.sp)
         OutlinedTextField(notes, { notes = it.take(4000) }, Modifier.fillMaxWidth().padding(top = 6.dp), minLines = 3, maxLines = 10, shape = RoundedCornerShape(18.dp),
-            placeholder = { Text("Es. Lun 8:30–16, rientro alle 19:15. Niente inverted row sotto il tavolo. Priorità: caviglie.") })
+            placeholder = { Text("Es. Preferisco allenarmi la sera. Vorrei migliorare la mobilità.") })
         Pill("Salva", Modifier.fillMaxWidth().padding(top = 10.dp), enabled = sport.trim() != p.sport || notes != p.coachNotes, icon = PixelIcon.CHECK) {
             vm.updateProfile(p.copy(sport = sport.trim(), coachNotes = notes))
         }
@@ -151,6 +157,9 @@ fun ProfileScreen(vm: AppViewModel, data: AppData, onEditProfile: () -> Unit) {
             }
         }
         item { TrainingSetupCard(vm, data) }
+        item { TimetableCard(vm, data) }
+        item { CoachMessagesCard(vm, data) }
+        item { BackupCard(vm, data) }
         item { HealthConnectCard(vm, data, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
         item {
             Glass(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {

@@ -16,7 +16,21 @@ class Store private constructor(private val file: File) {
 
     private fun load(): AppData = runCatching {
         if (file.exists()) gson.fromJson(file.readText(), AppData::class.java) ?: AppData() else AppData()
-    }.getOrElse { AppData() }
+    }.getOrElse {
+        // unreadable: keep the file aside instead of overwriting it with an empty one
+        runCatching { file.copyTo(File(file.parentFile, "vigor-illeggibile.json"), overwrite = true) }
+        AppData()
+    }
+
+    private val copy = File(file.parentFile, "vigor-prima-del-ripristino.json")
+    fun hasCopy() = copy.exists()
+    fun keepCopy() = copy.writeText(gson.toJson(current))
+    fun restoreCopy(): Boolean {
+        val old = runCatching { gson.fromJson(copy.readText(), AppData::class.java) }.getOrNull() ?: return false
+        update { old }
+        copy.delete()
+        return true
+    }
 
     @Synchronized
     fun update(change: (AppData) -> AppData) {

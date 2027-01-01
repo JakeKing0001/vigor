@@ -31,7 +31,7 @@ object DailyCoach {
         val yesterday = date.minusDays(1)
         val sport = p.sport.lowercase()
         val asksSport = Training.sportToReport(data, yesterday)
-        if (asksSport) lines += "Com'è andato $sport ieri? Segnalo in Allena: tranquillo, medio o frenetico."
+        if (asksSport) lines += "Com'è andato $sport ieri? Segnalalo in Allena: tranquillo, medio o frenetico."
         lines += w.why.filterNot { asksSport && "non so com'è andato" in it }.take(2)
         if (w.deload) lines += "Settimana di scarico: metà serie, stesso carico."
         val exam = Planner.nextExam(p, date)
@@ -84,7 +84,7 @@ object DailyCoach {
         val nextMonday = monday.plusDays(7)
         val signs = Training.overloadSigns(data, nextMonday)
         when {
-            Training.comingBack(data, nextMonday) -> next += "Ancora rientro graduale: serie ridotte finché non hai fatto 3 sessioni in tre settimane."
+            Training.comingBack(data, nextMonday) -> next += "Ancora rientro graduale: serie ridotte finché non hai fatto 3 sessioni."
             Training.isDeloadWeek(data, params, nextMonday) -> next += "Settimana di scarico: metà serie, stesso carico."
             signs.size >= 2 -> next += "Settimana più leggera, perché hai avuto ${signs.joinToString(" e ")}."
             hard.isNotEmpty() -> next += "Volume normale, con gli obiettivi aggiornati per ogni esercizio."

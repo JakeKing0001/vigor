@@ -85,7 +85,19 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) openTab(intent)
         setContent { VigorTheme { App(vm) } }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        openTab(intent)
+    }
+
+    /** A tap on a coach message opens the screen it talks about. */
+    private fun openTab(intent: android.content.Intent?) {
+        val tab = intent?.getIntExtra(Reminders.EXTRA_TAB, -1) ?: -1
+        if (tab in 0..4) vm.requestedTab.value = tab
     }
 
     override fun onResume() {
@@ -107,6 +119,8 @@ private fun App(vm: AppViewModel) {
     val params by vm.params.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var overlay by remember { mutableStateOf<Overlay?>(null) }
+    val requestedTab by vm.requestedTab.collectAsState()
+    LaunchedEffect(requestedTab) { requestedTab?.let { tab = it; vm.requestedTab.value = null } }
     val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { vm.refreshOnOpen() }
 
     Box(Modifier.fillMaxSize()) {

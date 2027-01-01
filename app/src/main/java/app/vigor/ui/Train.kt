@@ -74,7 +74,9 @@ fun TrainScreen(vm: AppViewModel, data: AppData, onStart: () -> Unit, onCamera: 
     LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
         item { ScreenHeader("Allenamento", w.type.blurb.replace("sport", sportName.lowercase()).replace("Sport", sportName),
             overline = java.time.LocalDate.now().dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ITALIAN) + " · " + Training.label(w.type, p)) }
+        item { SportYesterdayCard(vm, data) }
         item { WeekCard(vm, data) }
+        item { MoveSuggestions(vm, data) }
         item {
             Reveal(0) {
                 Glass(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), padding = 16.dp) {
@@ -83,7 +85,7 @@ fun TrainScreen(vm: AppViewModel, data: AppData, onStart: () -> Unit, onCamera: 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Toggle("Poco tempo", day.shortSession, PixelIcon.HOURGLASS) { vm.setShort(it) }
                         Toggle("Stanco", day.feelTired, PixelIcon.MOON) { vm.setTired(it) }
-                        if (w.type == Training.DayType.SPORT_PLUS_UPPER) Toggle("Ho tempo", day.extraSession, PixelIcon.PLUS) { vm.setExtra(it) }
+                        if (w.type == Training.DayType.SPORT_PLUS_UPPER || w.autoShort || day.extraSession) Toggle("Ho tempo", day.extraSession, PixelIcon.PLUS) { vm.setExtra(it) }
                     }
                     Spacer(Modifier.height(10.dp))
                     Text("Fastidio a…", color = V.sub, fontSize = 12.sp)
@@ -101,7 +103,7 @@ fun TrainScreen(vm: AppViewModel, data: AppData, onStart: () -> Unit, onCamera: 
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(if (sportLogged) "$sportName registrato" else "Oggi c'è $sportName", color = V.text, fontFamily = Px, fontSize = 16.sp)
-                        Text(if (sportLogged) "Conta come allenamento vero: domani il piano ne tiene conto." else "Quando torni segna com'è andata: durata e fatica.", color = V.sub, fontSize = 12.sp)
+                        Text(if (sportLogged) "Conta come allenamento vero: domani il piano ne tiene conto." else "Quando torni segna com'è andata: tranquillo, medio o frenetico. Puoi farlo anche domattina.", color = V.sub, fontSize = 12.sp)
                     }
                 }
                 if (!sportLogged) {
@@ -127,7 +129,7 @@ fun TrainScreen(vm: AppViewModel, data: AppData, onStart: () -> Unit, onCamera: 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Fact(PixelIcon.DUMBBELL, "${w.items.size} esercizi")
                         if (!mobilityOnly) Fact(PixelIcon.SWORD, "${w.items.filterNot { it.exercise.mobility }.sumOf { it.sets }} serie")
-                        Fact(PixelIcon.HOURGLASS, "~${estimateMinutes(w)} min")
+                        Fact(PixelIcon.HOURGLASS, "~${Training.minutes(w)} min")
                     }
                     w.notes.forEach { n ->
                         Row(Modifier.padding(top = 10.dp)) {
@@ -152,7 +154,7 @@ fun TrainScreen(vm: AppViewModel, data: AppData, onStart: () -> Unit, onCamera: 
                                 Text(
                                     if (pr.exercise.mobility) pr.exercise.cue else
                                     (if (pr.benchmark) "Benchmark: fai quante ne riesci pulite · " else "") +
-                                    (if (pr.exercise.weighted) (if (pr.weightKg > 0) "zaino ${Training.fmt(pr.weightKg)} kg · " else "zaino da tarare · ") else "") +
+                                    ladderText(pr) + (if (pr.exercise.weighted) (if (pr.weightKg > 0) "zaino ${Training.fmt(pr.weightKg)} kg · " else "zaino da tarare · ") else "") +
                                     (if (pr.exercise.intervals) "" else "RIR ${pr.rir} · ") + "recupero ${restText(pr.restSec)}",
                                     color = V.sub, fontSize = 12.sp, lineHeight = 15.sp, maxLines = if (pr.exercise.mobility) 2 else 3
                                 )
@@ -265,17 +267,14 @@ fun TrainScreen(vm: AppViewModel, data: AppData, onStart: () -> Unit, onCamera: 
     }
 }
 
-private fun restText(sec: Int) = if (sec >= 60) "${sec / 60}'${(sec % 60).toString().padStart(2, '0')}" else "${sec}s"
+/** Where this variant sits between the easiest and the hardest the plan knows. */
+private fun ladderText(pr: app.vigor.science.Prescription): String {
+    val steps = Training.ladder(pr.slot)
+    val i = steps.indexOf(pr.exercise.id)
+    return if (steps.size < 2 || i < 0) "" else "variante ${i + 1} di ${steps.size} · "
+}
 
-private fun estimateMinutes(w: WorkoutDay): Int = w.items.sumOf { pr ->
-    val e = pr.exercise
-    when {
-        e.minutes -> e.repLow * 60
-        e.intervals -> pr.sets * (pr.repsTarget + 90)
-        e.mobility -> pr.sets * (if (e.seconds) pr.repsTarget else pr.repsTarget * 3) * (if (e.perSide) 2 else 1) + 15
-        else -> pr.sets * ((if (e.seconds) pr.repsTarget else 40) * (if (e.perSide) 2 else 1) + pr.restSec)
-    }
-} / 60
+private fun restText(sec: Int) = if (sec >= 60) "${sec / 60}'${(sec % 60).toString().padStart(2, '0')}" else "${sec}s"
 
 @Composable
 private fun Toggle(text: String, on: Boolean, icon: PixelIcon?, tint: Color = V.mint, onChange: (Boolean) -> Unit) {
@@ -291,13 +290,15 @@ private fun Toggle(text: String, on: Boolean, icon: PixelIcon?, tint: Color = V.
 private fun WeekCard(vm: AppViewModel, data: AppData) {
     val plan = Training.weekPlan(data.profile)
     val todayIdx = java.time.LocalDate.now().dayOfWeek.value - 1
+    val monday = java.time.LocalDate.now().minusDays(todayIdx.toLong())
+    val week = plan.indices.map { Training.planFor(data, monday.plusDays(it.toLong())) } // one-off moves included
     var editing by remember { mutableIntStateOf(-1) }
     val letters = listOf("LUN", "MAR", "MER", "GIO", "VEN", "SAB", "DOM")
     Glass(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), padding = 14.dp) {
         Overline("La tua settimana · tocca un giorno per cambiarlo")
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            plan.forEachIndexed { i, t ->
+            week.forEachIndexed { i, t ->
                 val (icon, tint) = dayIcon(t)
                 Column(Modifier.weight(1f).clip(SmallShape).background(if (i == todayIdx) tint.copy(alpha = 0.2f) else Color(0x0FFFFFFF))
                     .clickable { editing = if (editing == i) -1 else i }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -319,7 +320,7 @@ private fun WeekCard(vm: AppViewModel, data: AppData) {
             }
         } else {
             Spacer(Modifier.height(8.dp))
-            Text(plan.mapIndexed { i, t -> "${letters[i].lowercase().replaceFirstChar { it.uppercase() }} ${Training.label(t, data.profile)}" }.joinToString(" · "),
+            Text(week.mapIndexed { i, t -> "${letters[i].lowercase().replaceFirstChar { it.uppercase() }} ${Training.label(t, data.profile)}" }.joinToString(" · "),
                 color = V.sub, fontSize = 11.sp, lineHeight = 15.sp)
         }
     }
@@ -337,11 +338,11 @@ private fun dayIcon(t: Training.DayType): Pair<PixelIcon, Color> = when (t) {
     Training.DayType.REST -> PixelIcon.MOON to V.faint
 }
 
-/** Session difficulty 1–5, written as words so it is quick and unambiguous. */
-private val RPE = listOf("Facile", "Giusto", "Impegnativo", "Duro", "Durissimo")
+/** How hard the sport was; the rules read it on the same 1–5 scale as the workouts. */
+private val SPORT_LEVELS = listOf("Tranquillo" to 1, "Medio" to 3, "Frenetico" to 5)
 
 @Composable
-private fun SportLogger(onCancel: () -> Unit, onSave: (Int, Int, String) -> Unit) {
+internal fun SportLogger(onCancel: () -> Unit, cancelLabel: String = "Annulla", onSave: (Int, Int, String) -> Unit) {
     var minutes by remember { mutableIntStateOf(90) }
     var rpe by remember { mutableIntStateOf(3) }
     var note by remember { mutableStateOf("") }
@@ -354,11 +355,11 @@ private fun SportLogger(onCancel: () -> Unit, onSave: (Int, Int, String) -> Unit
         Text("Com'è stato?", color = V.sub, fontSize = 12.sp)
         Spacer(Modifier.height(6.dp))
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            RPE.forEachIndexed { i, l -> Toggle(l, rpe == i + 1, null, V.ember) { rpe = i + 1 } }
+            SPORT_LEVELS.forEach { (l, v) -> Toggle(l, rpe == v, null, V.ember) { rpe = v } }
         }
         androidx.compose.material3.OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth().padding(top = 8.dp), placeholder = { Text("Note (randori, tecnica, botte…)") }, maxLines = 3, shape = SmallShape)
         Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("Annulla", Modifier.weight(1f), color = V.sub, filled = false, onClick = onCancel)
+            Pill(cancelLabel, Modifier.weight(1f), color = V.sub, filled = false, onClick = onCancel)
             Pill("Salva", Modifier.weight(1f), color = V.ember, icon = PixelIcon.CHECK) { onSave(minutes, rpe, note.trim()) }
         }
     }
@@ -433,7 +434,7 @@ fun WorkoutRun(vm: AppViewModel, day: WorkoutDay, onClose: () -> Unit) {
                         Text(when {
                                 pr.exercise.mobility -> "Dose: ${Training.dose(pr)}"
                                 pr.exercise.intervals -> "${Training.dose(pr)}: segna ogni giro fatto"
-                                pr.benchmark -> "Prima volta: fai quante ripetizioni pulite riesci, lasciando 2 di margine. Diventa il tuo punto di partenza."
+                                pr.benchmark -> "Prima volta: fai quante ripetizioni pulite riesci, lasciandone ${pr.rir} di margine. Diventa il tuo punto di partenza."
                                 else -> "Obiettivo: ${Training.dose(pr)} a RIR ${pr.rir} (range ${pr.exercise.repLow}–${pr.exercise.repHigh})" +
                                     if (pr.exercise.weighted && pr.weightKg == 0.0) " · carica lo zaino in modo da fare ~${pr.exercise.repHigh} ripetizioni" else ""
                             }, color = V.mint, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(vertical = 6.dp))

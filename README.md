@@ -3,6 +3,8 @@
 App Android di nutrizione e allenamento basata sugli studi scientifici, in stile gioco di ruolo pixel art.
 
 - Diario alimentare con obiettivi che si adattano al tuo peso reale (TDEE adattivo)
+- Coach giornaliero senza internet né abbonamenti: messaggio del mattino, riepilogo della domenica, varianti più dure quando l'esercizio diventa facile, adattamento allo sport del giorno prima, a orari ed esami
+- Backup e ripristino di tutti i dati in un file
 - Stima dei pasti da foto con il coach AI (chiave API Claude personale, opzionale)
 - Programma di allenamento a corpo libero, casa e parco, con sport (es. judo) come allenamento vero
 - Collegamento a Samsung Health / Galaxy Watch tramite Health Connect (sola lettura)

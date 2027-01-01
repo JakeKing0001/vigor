@@ -12,11 +12,11 @@ android {
         applicationId = "app.vigor"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         // GitHub repository ("owner/name") whose releases deliver app updates; empty turns the updater off.
-        // Phones only (no emulator x86 builds of the pose model)
-        ndk { abiFilters += setOf("arm64-v8a") }
+        // Phones only; for an emulator build with -Pvigor.abi=x86_64
+        ndk { abiFilters += providers.gradleProperty("vigor.abi").getOrElse("arm64-v8a") }
         buildConfigField("String", "UPDATE_REPO", "\"${providers.gradleProperty("vigor.updateRepo").getOrElse("")}\"")
     }
 
@@ -85,4 +85,6 @@ dependencies {
 
     // Optional AI coach and food-photo analysis with the user's own Claude API key
     implementation("com.anthropic:anthropic-java:3.16.0")
+
+    testImplementation("junit:junit:4.13.2")
 }
